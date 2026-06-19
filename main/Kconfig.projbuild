@@ -1,0 +1,24 @@
+menu "Mochi"
+
+    config MOCHI_DEEP_SLEEP_TIMEOUT_SEC
+        int "Deep sleep inactivity timeout (seconds)"
+        range 30 3600
+        default 600
+        help
+            Seconds of inactivity before the device enters deep sleep.
+
+    config MOCHI_ANIM_INTERVAL_SEC
+        int "Idle animation interval (seconds)"
+        range 10 300
+        default 30
+        help
+            Seconds of clock idle before playing a random robot animation.
+
+    config MOCHI_SLEEP_INTERVAL_SEC
+        int "Sleep animation interval (seconds)"
+        range 60 3600
+        default 180
+        help
+            Seconds of clock idle before the robot yawns and goes to sleep.
+
+endmenu

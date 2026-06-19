@@ -1,0 +1,1 @@
+- [Robot Clock ESP32](robot-clock-esp32.md) — SenseCAP Watcher N16R8, recursive LVGL mutex, 3 clock faces, robot state machine
