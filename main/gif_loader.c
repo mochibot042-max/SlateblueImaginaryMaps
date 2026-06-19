@@ -9,7 +9,7 @@
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "sensecap-watcher.h"
+#include "board.h"
 #include "gif_loader.h"
 
 static const char *TAG = "gif_loader";
@@ -107,10 +107,8 @@ static size_t read_file_with_retry(const char *path, uint8_t **out)
     size_t size = read_file(path, out);
     if (size > 0) return size;
     ESP_LOGW(TAG, "Read failed, remounting SD card");
-    bsp_sdcard_deinit_default();
+    board_sd_remount();
     vTaskDelay(pdMS_TO_TICKS(200));
-    if (bsp_sdcard_init_default() != ESP_OK)
-        return 0;
     return read_file(path, out);
 }
 
@@ -176,11 +174,7 @@ static void loader_task(void *arg)
 /* ──────────────────────────────────────── */
 int gif_loader_init(void)
 {
-    esp_err_t err = bsp_sdcard_init_default();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to mount SD card: %s", esp_err_to_name(err));
-        return 0;
-    }
+    /* SD card is already mounted by board_init() */
     scan_gif_files();
     s_dma_buf  = heap_caps_malloc(READ_CHUNK_SIZE, MALLOC_CAP_DMA);
     s_blank_size = read_file(SD_MOUNT_POINT "/blank.gif", &s_blank_data);

@@ -26,13 +26,76 @@ menu "Mochi"
         default ""
         help
             Your WiFi network name. Leave blank to skip SNTP sync.
-            The board connects, syncs Philippines time (PHT UTC+8),
-            then disconnects. Time is kept in internal RTC.
+            Connects once on boot, syncs Philippines time (PHT UTC+8),
+            then disconnects to save power.
 
     config MOCHI_WIFI_PASS
         string "WiFi Password"
         default ""
         help
             Your WiFi password. Leave blank for open networks.
+
+    config MOCHI_LONG_PRESS_MS
+        int "Long-press threshold (ms)"
+        range 300 2000
+        default 800
+        help
+            How long to hold the button to trigger a long-press action.
+
+    menu "GPIO Pin Assignments"
+
+        comment "DOIT ESP32 DevKit V1 defaults — change if your wiring differs"
+
+        config MOCHI_I2C_SDA_GPIO
+            int "OLED I2C SDA pin"
+            range 0 39
+            default 21
+
+        config MOCHI_I2C_SCL_GPIO
+            int "OLED I2C SCL pin"
+            range 0 39
+            default 22
+
+        config MOCHI_SD_CS_GPIO
+            int "SD card CS pin"
+            range 0 39
+            default 5
+
+        config MOCHI_SD_MOSI_GPIO
+            int "SD card MOSI pin"
+            range 0 39
+            default 23
+
+        config MOCHI_SD_CLK_GPIO
+            int "SD card CLK pin"
+            range 0 39
+            default 18
+
+        config MOCHI_SD_MISO_GPIO
+            int "SD card MISO pin"
+            range 0 39
+            default 19
+
+        config MOCHI_BUTTON_GPIO
+            int "Button GPIO (active-low; GPIO 0 = BOOT button on DevKit)"
+            range 0 39
+            default 0
+
+        config MOCHI_I2S_BCK_GPIO
+            int "PCM5102 BCK (bit clock) pin"
+            range 0 39
+            default 26
+
+        config MOCHI_I2S_LRC_GPIO
+            int "PCM5102 LRC (word select) pin"
+            range 0 39
+            default 25
+
+        config MOCHI_I2S_DIN_GPIO
+            int "PCM5102 DIN (data in) pin"
+            range 0 39
+            default 27
+
+    endmenu
 
 endmenu

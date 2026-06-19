@@ -1,5 +1,5 @@
 #include "esp_log.h"
-#include "esp_lvgl_port.h"
+#include "display.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/timers.h"
 #include "lvgl.h"

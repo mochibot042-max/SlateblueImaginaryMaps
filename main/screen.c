@@ -1,9 +1,8 @@
 #include "esp_log.h"
-#include "esp_lvgl_port.h"
+#include "display.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
-#include "sensecap-watcher.h"
 #include "board.h"
 #include "gif_loader.h"
 #include "clock_face.h"
@@ -34,8 +33,10 @@ static void show_gif_data(const uint8_t *data, size_t size)
     lv_gif_set_src(s_gif, &s_gif_dsc);
 
     lv_img_dsc_t *dsc = (lv_img_dsc_t *)lv_img_get_src(s_gif);
-    if (dsc && dsc->header.w > 0) {
-        uint16_t zoom = (uint16_t)((DRV_LCD_H_RES * 256) / dsc->header.w);
+    if (dsc && dsc->header.w > 0 && dsc->header.h > 0) {
+        uint16_t zoom_w = (uint16_t)(OLED_W * 256 / dsc->header.w);
+        uint16_t zoom_h = (uint16_t)(OLED_H * 256 / dsc->header.h);
+        uint16_t zoom   = zoom_w < zoom_h ? zoom_w : zoom_h;
         lv_img_set_zoom(s_gif, zoom);
     }
     lv_obj_center(s_gif);

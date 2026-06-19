@@ -2,6 +2,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/timers.h"
 #include "board.h"
+#include "display.h"
+#include "sound.h"
 #include "screen.h"
 #include "robot_state.h"
 #include "sntp_mgr.h"
@@ -41,6 +43,8 @@ void app_main(void)
     esp_log_level_set("*", ESP_LOG_INFO);
 
     board_init();
+    display_init();
+    sound_init();
     screen_init();
     robot_state_init();
 

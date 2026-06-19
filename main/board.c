@@ -1,165 +1,188 @@
-#include <assert.h>
+#include "board.h"
 
 #include "driver/gpio.h"
+#include "driver/i2c.h"
+#include "driver/spi_master.h"
 #include "driver/rtc_io.h"
 #include "esp_log.h"
-#include "esp_rom_sys.h"
 #include "esp_sleep.h"
-#include "esp_lvgl_port.h"
+#include "esp_vfs_fat.h"
+#include "sdmmc_cmd.h"
+#include "driver/sdspi_host.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_io_expander_pca95xx_16bit.h"
-#include "sensecap-watcher.h"
-#include "board.h"
+#include "ssd1306.h"
 
 static const char *TAG = "board";
 
-/**
- * Recover the touch I2C bus. bsp_i2c_bus_init() configures the touch I2C pins
- * (GPIO 38/39) as outputs driven low, which can leave the SPD2010 touch
- * controller in a stuck state. Toggle SCL 9 times followed by a STOP condition
- * to force any stuck slave to release the bus.
- */
-static void touch_i2c_bus_recover(void)
+static sdmmc_card_t *s_sd_card = NULL;
+
+static void (*s_btn_press_cb)(void)      = NULL;
+static void (*s_btn_release_cb)(void)    = NULL;
+static void (*s_btn_long_press_cb)(void) = NULL;
+
+static TaskHandle_t   s_btn_task        = NULL;
+static volatile TickType_t s_press_tick = 0;
+static volatile bool  s_pressed         = false;
+
+#define LONG_PRESS_TICKS  pdMS_TO_TICKS(CONFIG_MOCHI_LONG_PRESS_MS)
+
+/* ── Button ISR: just wake the task ── */
+static void IRAM_ATTR btn_isr(void *arg)
 {
-    gpio_set_direction(BSP_TOUCH_I2C_SDA, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(BSP_TOUCH_I2C_SDA, GPIO_PULLUP_ONLY);
-    gpio_set_direction(BSP_TOUCH_I2C_SCL, GPIO_MODE_OUTPUT);
-    gpio_set_pull_mode(BSP_TOUCH_I2C_SCL, GPIO_PULLUP_ONLY);
-
-    for (int i = 0; i < 9; i++) {
-        gpio_set_level(BSP_TOUCH_I2C_SCL, 1);
-        esp_rom_delay_us(5);
-        gpio_set_level(BSP_TOUCH_I2C_SCL, 0);
-        esp_rom_delay_us(5);
-    }
-
-    /* STOP condition: SDA transitions low-to-high while SCL is high */
-    gpio_set_direction(BSP_TOUCH_I2C_SDA, GPIO_MODE_OUTPUT);
-    gpio_set_level(BSP_TOUCH_I2C_SDA, 0);
-    esp_rom_delay_us(5);
-    gpio_set_level(BSP_TOUCH_I2C_SCL, 1);
-    esp_rom_delay_us(5);
-    gpio_set_level(BSP_TOUCH_I2C_SDA, 1);
-    esp_rom_delay_us(5);
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveFromISR(s_btn_task, &woken);
+    portYIELD_FROM_ISR(woken);
 }
+
+static void btn_task(void *arg)
+{
+    while (1) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(20));   /* debounce */
+
+        int level = gpio_get_level(CONFIG_MOCHI_BUTTON_GPIO);
+
+        if (level == 0) {
+            /* ── Pressed ── */
+            s_pressed    = true;
+            s_press_tick = xTaskGetTickCount();
+            if (s_btn_press_cb) s_btn_press_cb();
+        } else {
+            /* ── Released ── */
+            if (s_pressed) {
+                s_pressed = false;
+                TickType_t held = xTaskGetTickCount() - s_press_tick;
+                if (held >= LONG_PRESS_TICKS) {
+                    if (s_btn_long_press_cb) s_btn_long_press_cb();
+                } else {
+                    if (s_btn_release_cb) s_btn_release_cb();
+                }
+            }
+        }
+    }
+}
+
+static void button_init(void)
+{
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << CONFIG_MOCHI_BUTTON_GPIO,
+        .mode         = GPIO_MODE_INPUT,
+        .pull_up_en   = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type    = GPIO_INTR_ANYEDGE,
+    };
+    gpio_config(&io);
+
+    xTaskCreate(btn_task, "btn", 2048, NULL, 10, &s_btn_task);
+    gpio_install_isr_service(0);
+    gpio_isr_handler_add(CONFIG_MOCHI_BUTTON_GPIO, btn_isr, NULL);
+}
+
+/* ── I2C for OLED ── */
+static void i2c_init(void)
+{
+    i2c_config_t conf = {
+        .mode             = I2C_MODE_MASTER,
+        .sda_io_num       = CONFIG_MOCHI_I2C_SDA_GPIO,
+        .scl_io_num       = CONFIG_MOCHI_I2C_SCL_GPIO,
+        .sda_pullup_en    = GPIO_PULLUP_ENABLE,
+        .scl_pullup_en    = GPIO_PULLUP_ENABLE,
+        .master.clk_speed = 400000,
+    };
+    ESP_ERROR_CHECK(i2c_param_config(BOARD_I2C_PORT, &conf));
+    ESP_ERROR_CHECK(i2c_driver_install(BOARD_I2C_PORT, I2C_MODE_MASTER, 0, 0, 0));
+    ESP_LOGI(TAG, "I2C init done (SDA=%d SCL=%d)",
+             CONFIG_MOCHI_I2C_SDA_GPIO, CONFIG_MOCHI_I2C_SCL_GPIO);
+}
+
+/* ── SD card via SPI ── */
+static esp_err_t sd_mount(void)
+{
+    esp_vfs_fat_sdmmc_mount_config_t mount_cfg = {
+        .format_if_mount_failed = false,
+        .max_files              = 5,
+        .allocation_unit_size   = 16 * 1024,
+    };
+
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+
+    spi_bus_config_t bus = {
+        .mosi_io_num     = CONFIG_MOCHI_SD_MOSI_GPIO,
+        .miso_io_num     = CONFIG_MOCHI_SD_MISO_GPIO,
+        .sclk_io_num     = CONFIG_MOCHI_SD_CLK_GPIO,
+        .quadwp_io_num   = -1,
+        .quadhd_io_num   = -1,
+        .max_transfer_sz = 4096,
+    };
+    spi_bus_initialize(host.slot, &bus, SDSPI_DEFAULT_DMA);
+
+    sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
+    dev.gpio_cs  = CONFIG_MOCHI_SD_CS_GPIO;
+    dev.host_id  = host.slot;
+
+    esp_err_t err = esp_vfs_fat_sdspi_mount("/sdcard", &host, &dev,
+                                             &mount_cfg, &s_sd_card);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SD mount failed: %s", esp_err_to_name(err));
+    } else {
+        ESP_LOGI(TAG, "SD card mounted (CS=%d MOSI=%d CLK=%d MISO=%d)",
+                 CONFIG_MOCHI_SD_CS_GPIO, CONFIG_MOCHI_SD_MOSI_GPIO,
+                 CONFIG_MOCHI_SD_CLK_GPIO, CONFIG_MOCHI_SD_MISO_GPIO);
+        sdmmc_card_print_info(stdout, s_sd_card);
+    }
+    return err;
+}
+
+/* ── Public API ── */
 
 void board_init(void)
 {
-    ESP_LOGI(TAG, "Initializing board");
-
+    ESP_LOGI(TAG, "Board init (DOIT ESP32 DevKit V1)");
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-    ESP_LOGI(TAG, "Wake cause: %d (0=reset, 2=ext0, 4=timer)", (int)cause);
+    ESP_LOGI(TAG, "Wake cause: %d", (int)cause);
 
-    // IO expander first — restores power rails after deep sleep
-    bsp_io_expander_init();
-    ESP_ERROR_CHECK(bsp_codec_init());
-
-    // Recover touch I2C bus before LVGL tries to talk to the SPD2010
-    touch_i2c_bus_recover();
-    vTaskDelay(pdMS_TO_TICKS(200));
-
-    lv_disp_t *disp = bsp_lvgl_init();
-    assert(disp);
+    i2c_init();
+    sd_mount();
+    button_init();
 
     ESP_LOGI(TAG, "Board init done");
 }
 
-// --- Button callbacks ---
-
-static lv_indev_t *find_encoder(void)
+void board_sd_remount(void)
 {
-    lv_indev_t *indev = NULL;
-    while (1) {
-        indev = lv_indev_get_next(indev);
-        if (indev == NULL || indev->driver->type == LV_INDEV_TYPE_ENCODER)
-            break;
+    ESP_LOGW(TAG, "Remounting SD card...");
+    if (s_sd_card) {
+        esp_vfs_fat_sdcard_unmount("/sdcard", s_sd_card);
+        s_sd_card = NULL;
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
-    return indev;
+    sd_mount();
 }
 
-static void btn_cb_wrapper(void *arg, void *arg2)
-{
-    void (*cb)(void) = arg2;
-    if (cb) cb();
-}
-
-void board_set_btn_press_cb(void (*cb)(void))
-{
-    lv_indev_t *enc = find_encoder();
-    if (!enc) { ESP_LOGE(TAG, "No encoder found"); return; }
-    lvgl_port_encoder_btn_register_event_cb(enc, BUTTON_PRESS_DOWN, btn_cb_wrapper, cb);
-}
-
-void board_set_btn_release_cb(void (*cb)(void))
-{
-    lv_indev_t *enc = find_encoder();
-    if (!enc) { ESP_LOGE(TAG, "No encoder found"); return; }
-    lvgl_port_encoder_btn_register_event_cb(enc, BUTTON_PRESS_UP, btn_cb_wrapper, cb);
-}
-
-void board_set_btn_long_press_cb(void (*cb)(void))
-{
-    lv_indev_t *enc = find_encoder();
-    if (!enc) { ESP_LOGE(TAG, "No encoder found"); return; }
-    lvgl_port_encoder_btn_register_event_cb(enc, BUTTON_LONG_PRESS_UP, btn_cb_wrapper, cb);
-}
-
-// --- Deep sleep ---
-
-/// Read PCA9535 input register over I2C to clear the interrupt latch.
-static void io_expander_clear_interrupt(void)
-{
-    uint8_t reg = 0x00;
-    uint8_t buf[2];
-    esp_err_t err = i2c_master_write_read_device(BSP_GENERAL_I2C_NUM,
-        ESP_IO_EXPANDER_I2C_PCA9535_ADDRESS_001,
-        &reg, 1, buf, 2, pdMS_TO_TICKS(100));
-    ESP_LOGD(TAG, "IO exp clear INT: err=%d, port0=0x%02x, port1=0x%02x",
-             err, buf[0], buf[1]);
-}
+void board_set_btn_press_cb(void (*cb)(void))      { s_btn_press_cb = cb; }
+void board_set_btn_release_cb(void (*cb)(void))    { s_btn_release_cb = cb; }
+void board_set_btn_long_press_cb(void (*cb)(void)) { s_btn_long_press_cb = cb; }
 
 void board_deep_sleep(uint32_t time_sec)
 {
-    ESP_LOGI(TAG, "Deep sleep requested (timer=%lus)", (unsigned long)time_sec);
-
-    esp_io_expander_handle_t io_exp = bsp_io_expander_init();
-
-    // Power off peripherals
-    uint32_t pin_mask_sleep = BSP_PWR_SDCARD | BSP_PWR_CODEC_PA | BSP_PWR_GROVE
-                            | BSP_PWR_BAT_ADC | BSP_PWR_LCD | BSP_PWR_AI_CHIP;
-    bsp_exp_io_set_level(pin_mask_sleep, 0);
-    vTaskDelay(pdMS_TO_TICKS(100));
-
-    // Make floating pins into outputs to prevent spurious interrupts.
-    // Keep only button + charge/VBUS/standby as inputs.
-    uint32_t keep_inputs = BSP_PWR_CHRG_DET | BSP_PWR_STDBY_DET
-                         | BSP_PWR_VBUS_IN_DET | BSP_KNOB_BTN;
-    uint32_t pins_to_output = DRV_IO_EXP_INPUT_MASK & ~keep_inputs;
-    esp_io_expander_set_dir(io_exp, pins_to_output, IO_EXPANDER_OUTPUT);
-    esp_io_expander_set_level(io_exp, pins_to_output, 0);
-    vTaskDelay(pdMS_TO_TICKS(50));
-
-    // Clear pending IO expander interrupt
-    for (int i = 0; i < 10; i++) {
-        io_expander_clear_interrupt();
-        vTaskDelay(pdMS_TO_TICKS(50));
-        if (gpio_get_level(BSP_IO_EXPANDER_INT) == 1)
-            break;
-    }
+    ESP_LOGI(TAG, "Entering deep sleep (timer=%lus)", (unsigned long)time_sec);
 
     if (time_sec > 0)
-        esp_sleep_enable_timer_wakeup((uint64_t)time_sec * 1000000);
+        esp_sleep_enable_timer_wakeup((uint64_t)time_sec * 1000000ULL);
 
-    esp_sleep_enable_ext0_wakeup(BSP_IO_EXPANDER_INT, 0);
-    rtc_gpio_pullup_en(BSP_IO_EXPANDER_INT);
-    rtc_gpio_pulldown_dis(BSP_IO_EXPANDER_INT);
+    /* Wakeup on button press (active LOW, GPIO must be RTC-capable) */
+    esp_sleep_enable_ext0_wakeup((gpio_num_t)CONFIG_MOCHI_BUTTON_GPIO, 0);
+    rtc_gpio_pullup_en((gpio_num_t)CONFIG_MOCHI_BUTTON_GPIO);
+    rtc_gpio_pulldown_dis((gpio_num_t)CONFIG_MOCHI_BUTTON_GPIO);
 
-    ESP_LOGI(TAG, "Entering deep sleep");
     esp_deep_sleep_start();
 }
 
 void board_set_lcd_brightness(int percent)
 {
-    bsp_lcd_brightness_set(percent);
+    /* Map 0-100% → SSD1306 contrast 0-255 */
+    if (percent < 0)   percent = 0;
+    if (percent > 100) percent = 100;
+    ssd1306_set_contrast((uint8_t)(percent * 255 / 100));
 }

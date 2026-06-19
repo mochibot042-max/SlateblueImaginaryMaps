@@ -2,41 +2,40 @@
 #include <stdio.h>
 #include "esp_log.h"
 #include "clock_face.h"
+#include "display.h"
 #include "time_mgr.h"
 
 static const char *TAG = "clock_face";
 
-#define LCD_SIZE 412
+/* OLED 128×64 */
+#define LCD_W  128
+#define LCD_H  64
 
 static clock_face_type_t s_face_type = CLOCK_FACE_DIGITAL;
-static lv_obj_t *s_container = NULL;
+static lv_obj_t *s_container        = NULL;
 
 static bool s_timeset_active = false;
 static int  s_timeset_field  = 0;
 static bool s_timeset_blink  = false;
 
-/* ─── Face 0: Digital ─── */
+/* ── Face 0: Digital ── */
 static lv_obj_t *s_dig_time;
 static lv_obj_t *s_dig_secs;
 static lv_obj_t *s_dig_date;
 static lv_obj_t *s_dig_label_set;
 
-/* ─── Face 1: Arc / Analog ─── */
+/* ── Face 1: Arc / Analog ── */
 static lv_obj_t *s_arc_cont;
 static lv_obj_t *s_arc_hour;
 static lv_obj_t *s_arc_min;
 static lv_obj_t *s_arc_sec;
 static lv_obj_t *s_arc_time_label;
 
-/* ─── Face 2: Minimal ─── */
+/* ── Face 2: Minimal ── */
 static lv_obj_t *s_min_time;
 
-/* ─── Blink timer for timeset mode ─── */
 static lv_timer_t *s_blink_timer = NULL;
 
-/* ─────────────────────────────────────────── */
-/*  Helper: set bg fully black, no border      */
-/* ─────────────────────────────────────────── */
 static void make_transparent(lv_obj_t *obj)
 {
     lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
@@ -45,12 +44,12 @@ static void make_transparent(lv_obj_t *obj)
 }
 
 /* ─────────────────────────────────────────── */
-/*  Face 0: Digital Clock                      */
+/*  Face 0: Digital (128×64)                   */
 /* ─────────────────────────────────────────── */
 static void digital_create(lv_obj_t *parent)
 {
     lv_obj_t *cont = lv_obj_create(parent);
-    lv_obj_set_size(cont, LCD_SIZE, LCD_SIZE);
+    lv_obj_set_size(cont, LCD_W, LCD_H);
     lv_obj_center(cont);
     lv_obj_set_style_bg_color(cont, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(cont, LV_OPA_COVER, 0);
@@ -58,39 +57,37 @@ static void digital_create(lv_obj_t *parent)
     lv_obj_set_style_pad_all(cont, 0, 0);
     lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* "SET" indicator */
+    /* "SET" indicator — top center, hidden by default */
     s_dig_label_set = lv_label_create(cont);
-    lv_label_set_text(s_dig_label_set, "SET TIME");
-    lv_obj_set_style_text_color(s_dig_label_set, lv_color_make(255,200,0), 0);
-    lv_obj_set_style_text_font(s_dig_label_set, &lv_font_montserrat_24, 0);
-    lv_obj_align(s_dig_label_set, LV_ALIGN_TOP_MID, 0, 40);
+    lv_label_set_text(s_dig_label_set, "-- SET --");
+    lv_obj_set_style_text_color(s_dig_label_set, lv_color_make(255, 200, 0), 0);
+    lv_obj_set_style_text_font(s_dig_label_set, &lv_font_montserrat_14, 0);
+    lv_obj_align(s_dig_label_set, LV_ALIGN_TOP_MID, 0, 1);
     lv_obj_add_flag(s_dig_label_set, LV_OBJ_FLAG_HIDDEN);
 
-    /* HH:MM */
+    /* HH:MM — large, slightly above center */
     s_dig_time = lv_label_create(cont);
     lv_label_set_text(s_dig_time, "00:00");
-    lv_obj_set_style_text_font(s_dig_time, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_font(s_dig_time, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_dig_time, lv_color_white(), 0);
-    lv_obj_align(s_dig_time, LV_ALIGN_CENTER, 0, -20);
+    lv_obj_align(s_dig_time, LV_ALIGN_CENTER, 0, -10);
 
-    /* :SS */
+    /* :SS — medium, just below HH:MM */
     s_dig_secs = lv_label_create(cont);
     lv_label_set_text(s_dig_secs, ":00");
-    lv_obj_set_style_text_font(s_dig_secs, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_font(s_dig_secs, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(s_dig_secs, lv_color_make(150, 150, 150), 0);
-    lv_obj_align_to(s_dig_secs, s_dig_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
+    lv_obj_align_to(s_dig_secs, s_dig_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 2);
 
-    /* Date */
+    /* Date — bottom */
     s_dig_date = lv_label_create(cont);
     lv_label_set_text(s_dig_date, "Mon  1 Jan");
-    lv_obj_set_style_text_font(s_dig_date, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(s_dig_date, lv_color_make(100, 180, 255), 0);
-    lv_obj_align_to(s_dig_date, s_dig_secs, LV_ALIGN_OUT_BOTTOM_MID, 0, 12);
+    lv_obj_set_style_text_font(s_dig_date, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_dig_date, lv_color_make(80, 160, 255), 0);
+    lv_obj_align(s_dig_date, LV_ALIGN_BOTTOM_MID, 0, -1);
 
     if (s_face_type != CLOCK_FACE_DIGITAL)
         lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
-    else
-        lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void digital_update(struct tm *t)
@@ -102,11 +99,12 @@ static void digital_update(struct tm *t)
         if (s_timeset_field == 0)
             lv_label_set_text(s_dig_time, "--:--");
         else
-            snprintf(buf, sizeof(buf), "%02d:--", t->tm_hour);
+            snprintf(buf, sizeof(buf), "%02d:--", t->tm_hour),
+            lv_label_set_text(s_dig_time, buf);
     } else {
         snprintf(buf, sizeof(buf), "%02d:%02d", t->tm_hour, t->tm_min);
+        lv_label_set_text(s_dig_time, buf);
     }
-    lv_label_set_text(s_dig_time, buf);
 
     snprintf(buf, sizeof(buf), ":%02d", t->tm_sec);
     lv_label_set_text(s_dig_secs, buf);
@@ -121,7 +119,7 @@ static void digital_update(struct tm *t)
 }
 
 /* ─────────────────────────────────────────── */
-/*  Face 1: Arc Analog Clock                   */
+/*  Face 1: Arc Analog (128×64)                */
 /* ─────────────────────────────────────────── */
 static lv_obj_t *make_ring_arc(lv_obj_t *parent, int size, lv_color_t col, int thickness)
 {
@@ -132,13 +130,11 @@ static lv_obj_t *make_ring_arc(lv_obj_t *parent, int size, lv_color_t col, int t
     lv_obj_set_size(arc, size, size);
     lv_obj_center(arc);
 
-    lv_obj_set_style_arc_color(arc, lv_color_make(30,30,30), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(arc, lv_color_make(25, 25, 25), LV_PART_MAIN);
     lv_obj_set_style_arc_width(arc, thickness, LV_PART_MAIN);
-
     lv_obj_set_style_arc_color(arc, col, LV_PART_INDICATOR);
     lv_obj_set_style_arc_width(arc, thickness, LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
-
     lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_KNOB);
     lv_obj_set_style_border_width(arc, 0, LV_PART_KNOB);
     lv_obj_set_style_pad_all(arc, 0, LV_PART_KNOB);
@@ -150,7 +146,7 @@ static lv_obj_t *make_ring_arc(lv_obj_t *parent, int size, lv_color_t col, int t
 static void arc_create(lv_obj_t *parent)
 {
     s_arc_cont = lv_obj_create(parent);
-    lv_obj_set_size(s_arc_cont, LCD_SIZE, LCD_SIZE);
+    lv_obj_set_size(s_arc_cont, LCD_W, LCD_H);
     lv_obj_center(s_arc_cont);
     lv_obj_set_style_bg_color(s_arc_cont, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_arc_cont, LV_OPA_COVER, 0);
@@ -158,17 +154,18 @@ static void arc_create(lv_obj_t *parent)
     lv_obj_set_style_pad_all(s_arc_cont, 0, 0);
     lv_obj_clear_flag(s_arc_cont, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Hour ring – blue, thick, innermost */
-    s_arc_hour = make_ring_arc(s_arc_cont, 360, lv_color_make(50, 120, 255), 22);
-    /* Minute ring – green, medium */
-    s_arc_min  = make_ring_arc(s_arc_cont, 310, lv_color_make(0, 210, 120), 16);
-    /* Second ring – orange, thin, outermost */
-    s_arc_sec  = make_ring_arc(s_arc_cont, 395, lv_color_make(255, 140, 0), 8);
+    /* Arcs sized to fit inside 64px height
+     * Outer (seconds): 58px,  thickness 4
+     * Middle (minutes): 46px, thickness 4
+     * Inner (hours):    34px, thickness 4 */
+    s_arc_sec  = make_ring_arc(s_arc_cont, 58, lv_color_make(255, 140, 0), 4);
+    s_arc_min  = make_ring_arc(s_arc_cont, 46, lv_color_make(0,   210, 120), 4);
+    s_arc_hour = make_ring_arc(s_arc_cont, 34, lv_color_make(50,  120, 255), 4);
 
-    /* Digital overlay label */
+    /* Time overlay */
     s_arc_time_label = lv_label_create(s_arc_cont);
     lv_label_set_text(s_arc_time_label, "00:00");
-    lv_obj_set_style_text_font(s_arc_time_label, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_font(s_arc_time_label, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_arc_time_label, lv_color_white(), 0);
     lv_obj_center(s_arc_time_label);
 
@@ -181,8 +178,8 @@ static void arc_update(struct tm *t)
     if (!s_arc_cont) return;
 
     int32_t hour_deg = (int32_t)(((t->tm_hour % 12) * 60 + t->tm_min) * 360) / 720;
-    int32_t min_deg  = (int32_t)(t->tm_min * 360) / 60;
-    int32_t sec_deg  = (int32_t)(t->tm_sec * 360) / 60;
+    int32_t min_deg  = (int32_t)(t->tm_min  * 360) / 60;
+    int32_t sec_deg  = (int32_t)(t->tm_sec  * 360) / 60;
 
     lv_arc_set_angles(s_arc_hour, 0, (uint16_t)hour_deg);
     lv_arc_set_angles(s_arc_min,  0, (uint16_t)min_deg);
@@ -194,12 +191,12 @@ static void arc_update(struct tm *t)
 }
 
 /* ─────────────────────────────────────────── */
-/*  Face 2: Minimal Clock                      */
+/*  Face 2: Minimal (128×64)                   */
 /* ─────────────────────────────────────────── */
 static void minimal_create(lv_obj_t *parent)
 {
     lv_obj_t *cont = lv_obj_create(parent);
-    lv_obj_set_size(cont, LCD_SIZE, LCD_SIZE);
+    lv_obj_set_size(cont, LCD_W, LCD_H);
     lv_obj_center(cont);
     lv_obj_set_style_bg_color(cont, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(cont, LV_OPA_COVER, 0);
@@ -209,7 +206,7 @@ static void minimal_create(lv_obj_t *parent)
 
     s_min_time = lv_label_create(cont);
     lv_label_set_text(s_min_time, "00:00");
-    lv_obj_set_style_text_font(s_min_time, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_font(s_min_time, &lv_font_montserrat_32, 0);
     lv_obj_set_style_text_color(s_min_time, lv_color_make(0, 230, 200), 0);
     lv_obj_center(s_min_time);
 
@@ -226,7 +223,7 @@ static void minimal_update(struct tm *t)
 }
 
 /* ─────────────────────────────────────────── */
-/*  Blink timer callback                       */
+/*  Blink timer                                */
 /* ─────────────────────────────────────────── */
 static void blink_timer_cb(lv_timer_t *tmr)
 {
@@ -235,14 +232,14 @@ static void blink_timer_cb(lv_timer_t *tmr)
 }
 
 /* ─────────────────────────────────────────── */
-/*  Visibility helpers per face                */
+/*  Face object helper                         */
 /* ─────────────────────────────────────────── */
 static lv_obj_t *face_obj_for(clock_face_type_t f)
 {
     switch (f) {
-        case CLOCK_FACE_DIGITAL:  return s_dig_time ? lv_obj_get_parent(s_dig_time) : NULL;
-        case CLOCK_FACE_ARC:      return s_arc_cont;
-        case CLOCK_FACE_MINIMAL:  return s_min_time ? lv_obj_get_parent(s_min_time) : NULL;
+        case CLOCK_FACE_DIGITAL: return s_dig_time  ? lv_obj_get_parent(s_dig_time)  : NULL;
+        case CLOCK_FACE_ARC:     return s_arc_cont;
+        case CLOCK_FACE_MINIMAL: return s_min_time  ? lv_obj_get_parent(s_min_time)  : NULL;
         default: return NULL;
     }
 }
@@ -256,7 +253,7 @@ void clock_face_init(lv_obj_t *parent)
     digital_create(parent);
     arc_create(parent);
     minimal_create(parent);
-    ESP_LOGI(TAG, "Clock faces created (face=%d)", s_face_type);
+    ESP_LOGI(TAG, "Clock faces created for 128×64 OLED");
 }
 
 void clock_face_show(void)
@@ -287,13 +284,10 @@ void clock_face_next(void)
 {
     lv_obj_t *old = face_obj_for(s_face_type);
     if (old) lv_obj_add_flag(old, LV_OBJ_FLAG_HIDDEN);
-
     s_face_type = (clock_face_type_t)((s_face_type + 1) % CLOCK_FACE_COUNT);
-
     lv_obj_t *neo = face_obj_for(s_face_type);
     if (neo) lv_obj_clear_flag(neo, LV_OBJ_FLAG_HIDDEN);
-
-    ESP_LOGI(TAG, "Clock face -> %d", s_face_type);
+    ESP_LOGI(TAG, "Clock face → %d", s_face_type);
 }
 
 clock_face_type_t clock_face_get_type(void)
@@ -307,14 +301,12 @@ void clock_face_set_timeset(bool active, int field)
     s_timeset_field  = field;
     s_timeset_blink  = false;
 
-    if (active && !s_blink_timer) {
+    if (active && !s_blink_timer)
         s_blink_timer = lv_timer_create(blink_timer_cb, 500, NULL);
-    } else if (!active && s_blink_timer) {
+    else if (!active && s_blink_timer) {
         lv_timer_del(s_blink_timer);
         s_blink_timer = NULL;
     }
-
-    if (!active) {
-        if (s_dig_label_set) lv_obj_add_flag(s_dig_label_set, LV_OBJ_FLAG_HIDDEN);
-    }
+    if (!active && s_dig_label_set)
+        lv_obj_add_flag(s_dig_label_set, LV_OBJ_FLAG_HIDDEN);
 }
