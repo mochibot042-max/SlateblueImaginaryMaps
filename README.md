@@ -1,194 +1,213 @@
-# 🤖 Robot Clock — SenseCAP Watcher
+# 🤖 Robot Clock — ESP32-S3 N16R8 + I2C OLED
 
-A robot personality clock for the **SenseCAP Watcher** (ESP32-S3 N16R8). Displays the time in three styles, plays robot GIF animations, auto-syncs to **Philippines Standard Time (PHT UTC+8)** via WiFi, and naps when idle.
-
----
-
-## 📺 Clock Faces
-
-| Digital | Arc Analog | Minimal |
-|:-------:|:----------:|:-------:|
-| HH:MM large, :SS, date | 3 concentric arc rings (hour/min/sec) | HH:MM only, full screen |
+A robot personality clock for a generic **ESP32-S3 N16R8** dev board with an external **I2C OLED display** (0.91" or 1.3" — SSD1306/SH1106). Displays time in multiple formats, plays robot GIF animations from SD card, auto-syncs to **Philippines Standard Time (PHT UTC+8)**, and sleeps when idle.
 
 ---
 
-## 🤖 Robot Auto-Animation Flow
+## 🔌 WIRING
+
+### Parts needed
+
+| Part | Description |
+|------|-------------|
+| ESP32-S3 N16R8 | Any dev board with the N16R8 chip |
+| I2C OLED | 0.91" or 1.3" — 4-pin I2C (SSD1306 or SH1106) |
+| microSD card module | SPI-based SD card breakout board |
+| Push button × 1 | Momentary tactile button (time-set / wake) |
+| Resistor 10kΩ × 1 | Pull-up for button (or use internal pull-up) |
+| USB-C cable | For power and flashing |
+
+---
+
+### 🖥️ I2C OLED → ESP32-S3
+
+```
+OLED Module (4 pins)          ESP32-S3 N16R8
+┌─────────────────┐           ┌─────────────────┐
+│                 │           │                 │
+│  GND ───────────┼───────────┼─── GND          │
+│  VCC ───────────┼───────────┼─── 3.3V         │
+│  SCL ───────────┼───────────┼─── GPIO 9       │
+│  SDA ───────────┼───────────┼─── GPIO 8       │
+│                 │           │                 │
+└─────────────────┘           └─────────────────┘
+```
+
+> ⚠️ Gamitin ang **3.3V lang** — hindi 5V. Karamihan ng I2C OLED ay 3.3V–5V tolerant pero mas safe ang 3.3V para sa ESP32.
+
+---
+
+### 🃏 SD Card Module → ESP32-S3 (SPI)
+
+```
+SD Card Module (SPI)          ESP32-S3 N16R8
+┌─────────────────┐           ┌─────────────────┐
+│                 │           │                 │
+│  GND ───────────┼───────────┼─── GND          │
+│  VCC ───────────┼───────────┼─── 3.3V         │
+│  SCK ───────────┼───────────┼─── GPIO 12      │
+│  MOSI ──────────┼───────────┼─── GPIO 11      │
+│  MISO ──────────┼───────────┼─── GPIO 13      │
+│  CS  ───────────┼───────────┼─── GPIO 10      │
+│                 │           │                 │
+└─────────────────┘           └─────────────────┘
+```
+
+---
+
+### 🔘 Button → ESP32-S3
+
+```
+                    10kΩ
+GPIO 0 ──────┬────[=====]──── 3.3V
+             │
+           [BTN]    ← push button
+             │
+            GND
+```
+
+**Short press** = cycle clock face / increment time field  
+**Long press** = enter/advance/exit time-set mode
+
+> ✅ Alternatively: enable internal pull-up in code and wire button directly GPIO → GND (no resistor needed).
+
+---
+
+### 📊 Complete pin table
+
+| Signal | ESP32-S3 GPIO | Connected to |
+|--------|:-------------:|--------------|
+| OLED SDA | **GPIO 8** | OLED SDA |
+| OLED SCL | **GPIO 9** | OLED SCL |
+| SD MOSI | **GPIO 11** | SD card MOSI |
+| SD CLK | **GPIO 12** | SD card SCK |
+| SD MISO | **GPIO 13** | SD card MISO |
+| SD CS | **GPIO 10** | SD card CS |
+| Button | **GPIO 0** | One leg → GPIO 0, other leg → GND |
+| VCC (OLED + SD) | **3.3V** | 3.3V rail |
+| GND | **GND** | GND rail |
+
+---
+
+### 🗺️ Full wiring diagram
+
+```
+                    ESP32-S3 N16R8
+                 ┌──────────────────┐
+           3.3V ─┤ 3V3          GND ├─ GND
+                 │                  │
+    OLED SDA ────┤ GPIO 8           │
+    OLED SCL ────┤ GPIO 9           │
+                 │                  │
+    SD MOSI  ────┤ GPIO 11          │
+    SD CLK   ────┤ GPIO 12          │
+    SD MISO  ────┤ GPIO 13          │
+    SD CS    ────┤ GPIO 10          │
+                 │                  │
+    BUTTON   ────┤ GPIO 0       GND ├─── BUTTON (other leg)
+                 │                  │
+                 └──────────────────┘
+
+
+ I2C OLED                    SD Card Module
+┌──────────┐                ┌──────────────┐
+│ GND ─────┼── GND          │ GND ─────────┼── GND
+│ VCC ─────┼── 3.3V         │ VCC ─────────┼── 3.3V
+│ SCL ─────┼── GPIO 9       │ SCK ─────────┼── GPIO 12
+│ SDA ─────┼── GPIO 8       │ MOSI ────────┼── GPIO 11
+└──────────┘                │ MISO ────────┼── GPIO 13
+                            │ CS ──────────┼── GPIO 10
+                            └──────────────┘
+```
+
+---
+
+## 📺 Clock Faces (cycle with button)
+
+| Mode | Display |
+|------|---------|
+| **Digital** | `HH:MM` malaki, `:SS` maliit, petsa sa ibaba |
+| **Arc Analog** | 3 concentric rings (hour/min/sec) |
+| **Minimal** | `HH:MM` lang, full screen |
+
+---
+
+## 🤖 Auto-animation flow
 
 ```
 Boot
- └─▶ WiFi connect → SNTP sync (PHT) → WiFi OFF
+ └─▶ WiFi connect → SNTP sync (PHT UTC+8) → WiFi OFF
  └─▶ Show clock face (updates every second)
        │
-       ├─ After 30s idle ──▶ Random robot GIF ──▶ back to clock
+       ├─ After 30s idle ──▶ Random robot GIF ──▶ balik clock
        │
-       ├─ After 3 min idle ─▶ yawn.gif ──▶ sleepy.gif loop (20% brightness)
+       ├─ After 3 min idle ─▶ yawn.gif ──▶ sleepy.gif loop (dim 20%)
        │
-       └─ After 10 min idle ─▶ Deep sleep (button to wake)
+       └─ After 10 min idle ─▶ Deep sleep (press button to wake)
 ```
 
 ---
 
-## 🔌 Hardware
+## 🔘 Button controls
 
-### What you need
-
-| Item | Notes |
-|------|-------|
-| **SenseCAP Watcher W1-A** | ESP32-S3-N16R8, 412×412 round LCD, built-in knob button |
-| **microSD card** | Any size, FAT32 formatted |
-| **USB-C cable** | For power and flashing |
-| **WiFi router** | For SNTP time sync (optional — button time-set works offline) |
-
----
-
-## 🗺️ SenseCAP Watcher GPIO Map
-
-> All peripherals are **built into the Watcher** — no external wiring needed for the base clock. The table below is for reference if you want to extend the project (e.g. add external sensors via the Grove port).
-
-### Main SPI Bus (SPI2) — SD Card
-
-| Signal | ESP32-S3 GPIO |
-|--------|--------------|
-| SCLK   | GPIO **4**   |
-| MOSI   | GPIO **5**   |
-| MISO   | GPIO **6**   |
-| SD CS  | GPIO **46**  |
-
-### Quad-SPI Bus (SPI3) — LCD Display
-
-| Signal  | ESP32-S3 GPIO |
-|---------|--------------|
-| PCLK    | GPIO **7**   |
-| DATA0   | GPIO **9**   |
-| DATA1   | GPIO **1**   |
-| DATA2   | GPIO **14**  |
-| DATA3   | GPIO **13**  |
-| LCD CS  | GPIO **45**  |
-| LCD DC  | GPIO **1**   |
-| Backlight | GPIO **8** |
-
-### I2C Bus 0 (General) — IO Expander PCA9535
-
-| Signal       | ESP32-S3 GPIO |
-|--------------|--------------|
-| SDA          | GPIO **47**  |
-| SCL          | GPIO **48**  |
-| INT          | GPIO **2**   |
-
-> The IO Expander drives power rails (LCD, SD, codec) and the knob button.
-
-### I2C Bus 1 — Touch Controller (SPD2010)
-
-| Signal | ESP32-S3 GPIO |
-|--------|--------------|
-| SDA    | GPIO **39**  |
-| SCL    | GPIO **38**  |
-
-### Knob / Button
-
-| Signal     | Pin |
-|------------|-----|
-| Encoder A  | GPIO **41** |
-| Encoder B  | GPIO **42** |
-| Button     | IO Expander **Pin 3** (via PCA9535 I2C) |
-
-### Audio I2S — Speaker Codec
-
-| Signal | ESP32-S3 GPIO |
-|--------|--------------|
-| MCLK   | GPIO **10**  |
-| SCLK   | GPIO **11**  |
-| LRCK   | GPIO **12**  |
-| DIN    | GPIO **15**  |
-| DOUT   | GPIO **16**  |
-
-### Miscellaneous
-
-| Signal            | GPIO / Note               |
-|-------------------|--------------------------|
-| Battery ADC       | GPIO **3** (ADC CH2)     |
-| RGB LED           | GPIO **40**              |
-| AI Chip UART TX   | GPIO **17**              |
-| AI Chip UART RX   | GPIO **18**              |
-| AI Chip SPI CS    | GPIO **21**              |
-
-### Grove Connector (External Expansion)
-
-The Watcher has a **Grove port** on the side that exposes the General I2C bus (GPIO 47/48). You can connect any Grove I2C sensor directly — no soldering required.
-
-```
-Grove Connector pinout:
-  Pin 1 – SDA  (GPIO 47)
-  Pin 2 – SCL  (GPIO 48)
-  Pin 3 – 3.3V
-  Pin 4 – GND
-```
-
----
-
-## 🔧 Button Controls
-
-| Action | What happens |
-|--------|-------------|
-| **Short press** (clock showing) | Cycle clock face: Digital → Arc → Minimal |
-| **Short press** (time-set mode) | Increment current field (hour or minute) |
-| **Short press** (asleep / animation) | Wake up, reset idle timers |
-| **Long press** (clock showing) | Enter **time-set mode** — hours blink |
-| **Long press** (time-set, hours) | Advance to minutes |
-| **Long press** (time-set, minutes) | Confirm and return to clock |
+| Aksiyon | State | Nangyayari |
+|---------|-------|-----------|
+| **Short press** | Clock | Mag-cycle ng clock face |
+| **Short press** | Time-set | +1 sa current field (hour o minute) |
+| **Short press** | Sleeping | Gising! Balik clock |
+| **Long press** | Clock | Pumasok sa **time-set** (hours muna, nagbi-blink) |
+| **Long press** | Time-set (hours) | Pindot ulit → pindahin sa minutes |
+| **Long press** | Time-set (minutes) | Confirm → balik clock |
 
 ---
 
 ## 📡 WiFi Time Sync (Philippines)
 
-The robot automatically syncs the correct PH time on every boot:
+Sa bawat boot:
+1. Mag-co-connect sa WiFi (SSID/password na ni-set sa menuconfig)
+2. Mag-se-sync sa `pool.ntp.org` → **PHT (UTC+8)**
+3. Mag-di-disconnect ng WiFi — tumatakbo na sa internal RTC
+4. Deep sleep → hindi nawawala ang oras (RTC continues)
+5. Power cut → mag-re-resync sa next boot
 
-1. Connects to your WiFi using the credentials you set in menuconfig
-2. Syncs with `pool.ntp.org` → sets **PHT (UTC+8)**
-3. **Disconnects WiFi** immediately — clock runs on internal RTC
-4. Deep sleep keeps the RTC running — time is never lost between sleeps
-5. Power cut → resyncs on next boot automatically
-
-If WiFi is not configured or unavailable: clock still works, timezone is PHT, use the button to set time manually.
+Kung walang WiFi → ok lang, PHT timezone pa rin, manual time-set via button.
 
 ---
 
 ## 📁 SD Card Setup
 
-1. Format microSD as **FAT32**
-2. Copy **all** `.gif` files from the `animation/` folder to the **root** of the SD card
-3. Make sure these are present (used by the sleep system):
+1. Format microSD bilang **FAT32**
+2. I-copy ang lahat ng `.gif` files mula sa `animation/` folder papunta sa **root** ng SD card
+3. Siguraduhin na nandoon ang:
 
 ```
 /blank.gif    ← idle placeholder
-/yawn.gif     ← sleepy transition animation
-/sleepy.gif   ← looped sleep animation
+/yawn.gif     ← sleepy transition
+/sleepy.gif   ← sleep loop animation
 ```
 
-4. All other GIFs play randomly during the idle animation interval
+4. Lahat ng iba pang GIF → random na magpi-play sa idle
 
 ---
 
-## ⚡ Web Flasher (No esptool needed)
+## ⚡ Web Flasher
 
-Flash directly from Chrome/Edge using the Web Flasher — no driver installation needed.
+Flash directly from Chrome/Edge — no drivers, no esptool.
 
-> The web flasher runs as the preview app in this project. Open the preview tab to use it.
-
-### Steps
+> Ang web flasher ay naka-run bilang preview ng project na ito. Buksan ang preview tab.
 
 ```bash
 # 1. Set WiFi credentials
 idf.py menuconfig
 # → Component config → Mochi → WiFi SSID / WiFi Password
 
-# 2. Build firmware
+# 2. Build
 idf.py build
 
-# 3. Copy binaries to flasher/
+# 3. Copy binaries
 bash build_flasher.sh
 
-# 4. Connect board via USB-C, open the preview, click "Connect & Flash"
+# 4. Preview tab → Connect & Flash
 ```
 
 ### Manual binary locations (after `idf.py build`)
@@ -203,31 +222,29 @@ bash build_flasher.sh
 
 ## ⚙️ Configuration
 
-Run `idf.py menuconfig` → **Component config → Mochi**:
+`idf.py menuconfig` → **Component config → Mochi**:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `MOCHI_WIFI_SSID` | *(blank)* | Your WiFi network name |
-| `MOCHI_WIFI_PASS` | *(blank)* | Your WiFi password |
-| `MOCHI_ANIM_INTERVAL_SEC` | 30 | Seconds idle before random robot animation |
-| `MOCHI_SLEEP_INTERVAL_SEC` | 180 | Seconds idle before yawn/sleep |
-| `MOCHI_DEEP_SLEEP_TIMEOUT_SEC` | 600 | Seconds before deep sleep |
+| `MOCHI_WIFI_SSID` | *(blank)* | WiFi SSID mo |
+| `MOCHI_WIFI_PASS` | *(blank)* | WiFi password |
+| `MOCHI_ANIM_INTERVAL_SEC` | 30 | Seconds bago mag-random animation |
+| `MOCHI_SLEEP_INTERVAL_SEC` | 180 | Seconds bago mag-yawn/sleep |
+| `MOCHI_DEEP_SLEEP_TIMEOUT_SEC` | 600 | Seconds bago mag-deep sleep |
 
 ---
 
-## 🛠️ Build from Source
+## 🛠️ Build
 
-**Requirements:** ESP-IDF v5.4+
+**Requirement:** ESP-IDF v5.4+
 
 ```bash
-# Clone and set up
-git clone <this-repo>
-idf.py menuconfig   # Set WiFi SSID/password under Mochi settings
+idf.py menuconfig   # set WiFi creds
 idf.py build
 idf.py flash monitor
 ```
 
-Press `Ctrl+]` to exit the serial monitor.
+`Ctrl+]` para lumabas sa monitor.
 
 ---
 
@@ -235,27 +252,22 @@ Press `Ctrl+]` to exit the serial monitor.
 
 ```
 ├── main/
-│   ├── main.c          Entry point
-│   ├── board.c/.h      Hardware init (display, button, deep sleep)
-│   ├── screen.c/.h     Display manager (clock / GIF modes)
-│   ├── robot_state.c/.h  State machine (clock → anim → yawn → sleep)
-│   ├── clock_face.c/.h   LVGL clock faces (Digital, Arc, Minimal)
-│   ├── time_mgr.c/.h     RTC wrapper + PHT timezone
-│   ├── sntp_mgr.c/.h     WiFi + SNTP sync (background task)
-│   └── gif_loader.c/.h   SD card GIF loader (random + named)
-├── animation/          GIF source files (copy to SD card root)
-├── flasher/
-│   ├── index.html      Web flasher site
-│   ├── manifest.json   Firmware manifest for esp-web-tools
-│   └── firmware/       Place compiled binaries here
-├── build_flasher.sh    Script to copy build outputs to flasher/
-└── partitions.csv      Custom partition table (3MB app)
+│   ├── main.c            Entry point
+│   ├── board.c/.h        Hardware init
+│   ├── screen.c/.h       Display manager (clock / GIF)
+│   ├── robot_state.c/.h  State machine
+│   ├── clock_face.c/.h   LVGL clock faces
+│   ├── time_mgr.c/.h     RTC + PHT timezone
+│   ├── sntp_mgr.c/.h     WiFi + SNTP sync
+│   └── gif_loader.c/.h   SD card GIF loader
+├── animation/            GIF files (copy to SD card root)
+├── flasher/              Web flasher site
+└── build_flasher.sh      Copy build outputs to flasher/
 ```
 
 ---
 
 ## 📄 License
 
-Firmware source: [Apache License 2.0](LICENSE)
-
-GIF animations in `animation/`: property of [Dasai](https://dasai.co) — included for personal use with this project.
+Firmware: [Apache License 2.0](LICENSE)  
+GIF animations: property of [Dasai](https://dasai.co) — for personal use only.
