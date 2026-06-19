@@ -37,21 +37,53 @@ OLED Module (4 pins)          ESP32-S3 N16R8
 
 ---
 
-### 🃏 SD Card Module → ESP32-S3 (SPI)
+### 🃏 SD Card → ESP32-S3 (SPI)
 
+#### Option A: SD card breakout module (madaling gamitin)
 ```
 SD Card Module (SPI)          ESP32-S3 N16R8
 ┌─────────────────┐           ┌─────────────────┐
-│                 │           │                 │
 │  GND ───────────┼───────────┼─── GND          │
 │  VCC ───────────┼───────────┼─── 3.3V         │
 │  SCK ───────────┼───────────┼─── GPIO 12      │
 │  MOSI ──────────┼───────────┼─── GPIO 11      │
 │  MISO ──────────┼───────────┼─── GPIO 13      │
 │  CS  ───────────┼───────────┼─── GPIO 10      │
-│                 │           │                 │
 └─────────────────┘           └─────────────────┘
 ```
+
+#### Option B: MicroSD-to-SD adapter lang (₱5 sa tindahan, direct solder!)
+
+Yung plastic adapter na ginagamit pag nag-iinsert ng microSD sa laptop — yun gagamitin. I-solder lang ang wires sa gold contacts sa dulo ng adapter.
+
+```
+microSD Adapter — tingnan ang gold contacts (8 pins, left to right):
+
+  ┌──────────────────────────────────────┐
+  │  [1]  [2]  [3]  [4]  [5]  [6]  [7]  [8] │
+  │   NC   CS   DI  VCC  CLK  GND   DO   NC │
+  └──────────────────────────────────────┘
+        ↑    ↑    ↑    ↑    ↑    ↑
+      skip GPIO GPIO 3.3V GPIO GND GPIO   skip
+             10   11       12       13
+```
+
+| Adapter Pin | Label | ESP32-S3 GPIO |
+|:-----------:|-------|:-------------:|
+| 1 | DAT2 | NC (hindi gamitin) |
+| **2** | **CS** | **GPIO 10** |
+| **3** | **DI (MOSI)** | **GPIO 11** |
+| **4** | **VDD** | **3.3V** |
+| **5** | **CLK** | **GPIO 12** |
+| **6** | **GND** | **GND** |
+| **7** | **DO (MISO)** | **GPIO 13** |
+| 8 | DAT1 | NC (hindi gamitin) |
+
+> ⚠️ **Tips para sa SD adapter approach:**
+> - Gamitin ang soldering iron nang maingat — maingat sa contacts, manipis lang siya
+> - Maglagay ng **10kΩ pull-up resistor** sa pagitan ng MISO (pin 7) at 3.3V para mas stable
+> - Siguraduhing ang microSD card naka-lock sa loob ng adapter bago i-solder
+> - I-tape o i-hot glue ang adapter para hindi gumalaw ang wires
 
 ---
 
