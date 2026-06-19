@@ -21,4 +21,18 @@ menu "Mochi"
         help
             Seconds of clock idle before the robot yawns and goes to sleep.
 
+    config MOCHI_WIFI_SSID
+        string "WiFi SSID"
+        default ""
+        help
+            Your WiFi network name. Leave blank to skip SNTP sync.
+            The board connects, syncs Philippines time (PHT UTC+8),
+            then disconnects. Time is kept in internal RTC.
+
+    config MOCHI_WIFI_PASS
+        string "WiFi Password"
+        default ""
+        help
+            Your WiFi password. Leave blank for open networks.
+
 endmenu

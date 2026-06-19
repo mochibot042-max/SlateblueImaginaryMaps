@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Robot Clock — Web Flasher</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      --bg:      #0a0a0f;
+      --card:    #12121a;
+      --border:  #1e1e2e;
+      --accent:  #3b82f6;
+      --accent2: #22d3ee;
+      --green:   #22c55e;
+      --orange:  #f97316;
+      --red:     #ef4444;
+      --text:    #e2e8f0;
+      --muted:   #64748b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Hero ── */
+    .hero {
+      width: 100%;
+      padding: 60px 20px 40px;
+      text-align: center;
+      background: radial-gradient(ellipse 80% 40% at 50% 0%, #1e3a5f44, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .robot-icon { font-size: 72px; line-height: 1; margin-bottom: 16px; }
+    .hero h1 {
+      font-size: clamp(2rem, 5vw, 3rem);
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero p {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 1rem;
+    }
+    .ph-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 14px;
+      background: #1e2a1a;
+      border: 1px solid #2d4a22;
+      color: var(--green);
+      font-size: 0.8rem;
+      padding: 4px 12px;
+      border-radius: 99px;
+    }
+
+    /* ── Main content ── */
+    .content {
+      width: 100%;
+      max-width: 760px;
+      padding: 40px 20px 80px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px 32px;
+    }
+    .card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--accent2);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* ── Steps ── */
+    .steps { display: flex; flex-direction: column; gap: 16px; }
+    .step {
+      display: flex;
+      gap: 16px;
+      align-items: flex-start;
+    }
+    .step-num {
+      flex-shrink: 0;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #fff;
+    }
+    .step-body { flex: 1; }
+    .step-body strong { display: block; margin-bottom: 4px; font-size: 0.95rem; }
+    .step-body p { color: var(--muted); font-size: 0.875rem; line-height: 1.6; }
+
+    /* ── Code blocks ── */
+    pre, code {
+      font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+      font-size: 0.82rem;
+    }
+    pre {
+      background: #0d0d18;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 18px;
+      overflow-x: auto;
+      margin-top: 10px;
+      color: #a5f3fc;
+    }
+    code { color: var(--accent2); }
+
+    /* ── Flash section ── */
+    .flash-card {
+      background: linear-gradient(135deg, #0f1f3d, #0a1628);
+      border: 1px solid #1e3a6e;
+      border-radius: 14px;
+      padding: 36px 32px;
+      text-align: center;
+    }
+    .flash-card h2 {
+      font-size: 1.4rem;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+    .flash-card p {
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-bottom: 28px;
+    }
+
+    esp-web-install-button {
+      --esp-tools-button-color: var(--accent);
+      --esp-tools-button-text-color: white;
+    }
+
+    /* Style the inner button since esp-web-tools renders a shadow DOM */
+    .flash-btn-wrap {
+      display: flex;
+      justify-content: center;
+    }
+
+    .requirement {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 20px;
+      justify-content: center;
+    }
+    .requirement svg { flex-shrink: 0; }
+
+    /* ── Feature pills ── */
+    .features {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .pill {
+      background: #1a1a2e;
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 5px 14px;
+      font-size: 0.8rem;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill.blue  { border-color: #1e3a6e; color: var(--accent2); }
+    .pill.green { border-color: #1a3a1a; color: var(--green);   }
+    .pill.orange{ border-color: #3a2a1a; color: var(--orange);  }
+
+    /* ── Warning ── */
+    .warn {
+      background: #1a1500;
+      border: 1px solid #3a3000;
+      border-radius: 10px;
+      padding: 14px 18px;
+      font-size: 0.85rem;
+      color: #fbbf24;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      margin-top: 14px;
+    }
+    .warn span { line-height: 1.5; }
+
+    /* ── Footer ── */
+    footer {
+      padding: 24px;
+      color: var(--muted);
+      font-size: 0.78rem;
+      text-align: center;
+      border-top: 1px solid var(--border);
+      width: 100%;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ─── Hero ─── -->
+<div class="hero">
+  <div class="robot-icon">🤖</div>
+  <h1>Robot Clock — Web Flasher</h1>
+  <p>ESP32-S3 N16R8 &nbsp;·&nbsp; SenseCAP Watcher &nbsp;·&nbsp; LVGL + GIF Animations</p>
+  <div class="ph-badge">🇵🇭 Philippines Standard Time (UTC+8) auto-sync</div>
+</div>
+
+<!-- ─── Content ─── -->
+<div class="content">
+
+  <!-- Features -->
+  <div class="card">
+    <h2>✨ Features</h2>
+    <div class="features">
+      <span class="pill blue">🕐 3 Clock Faces</span>
+      <span class="pill blue">🎞 Robot GIF Animations</span>
+      <span class="pill green">🌐 SNTP Auto-sync (PHT)</span>
+      <span class="pill green">📡 WiFi on boot → disconnect</span>
+      <span class="pill orange">😴 Sleep / Yawn mode</span>
+      <span class="pill orange">🔘 Button time-set</span>
+      <span class="pill blue">🎨 Arc analog + Digital + Minimal</span>
+      <span class="pill blue">🇵🇭 UTC+8 baked in</span>
+    </div>
+  </div>
+
+  <!-- Build steps -->
+  <div class="card">
+    <h2>🔧 Build firmware first</h2>
+    <div class="steps">
+
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <strong>Set your WiFi credentials</strong>
+          <p>Run menuconfig and go to <code>Component config → Mochi</code> to enter your WiFi SSID and password. The board will sync PH time on first boot then disconnect.</p>
+          <pre>idf.py menuconfig</pre>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <strong>Build the project</strong>
+          <pre>idf.py build</pre>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <strong>Copy binaries to this folder</strong>
+          <p>Run the helper script (Linux/macOS/WSL) or copy manually:</p>
+          <pre>bash build_flasher.sh</pre>
+          <p style="margin-top:8px">Or manually copy these three files into <code>flasher/firmware/</code>:</p>
+          <pre>build/bootloader/bootloader.bin        → flasher/firmware/bootloader.bin
+build/partition_table/partition-table.bin → flasher/firmware/partition-table.bin
+build/minimal.bin                        → flasher/firmware/robot_clock.bin</pre>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <strong>Serve this folder over HTTP</strong>
+          <p>Web Serial requires a proper HTTP server (not <code>file://</code>). Use any of:</p>
+          <pre># Python
+python -m http.server 8080 --directory flasher
+
+# Node.js
+npx serve flasher</pre>
+          <p style="margin-top:8px">Then open <code>http://localhost:8080</code> in Chrome/Edge.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <strong>Copy GIFs to SD card</strong>
+          <p>Copy all files from the <code>animation/</code> folder to the <strong>root</strong> of your SD card. Make sure <code>yawn.gif</code>, <code>sleepy.gif</code>, and <code>blank.gif</code> are included.</p>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="warn">
+      ⚠️
+      <span>Chrome or Edge required — Firefox does not support Web Serial API. On Linux, you may need to add your user to the <code>dialout</code> group: <code>sudo usermod -a -G dialout $USER</code> then log out/in.</span>
+    </div>
+  </div>
+
+  <!-- Flash card -->
+  <div class="flash-card">
+    <h2>⚡ Flash to ESP32-S3</h2>
+    <p>Connect the board via USB, then click the button below.<br/>It will erase and flash the full firmware automatically.</p>
+
+    <div class="flash-btn-wrap">
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate"
+          style="
+            background: linear-gradient(135deg, #3b82f6, #22d3ee);
+            color: white;
+            border: none;
+            padding: 16px 40px;
+            border-radius: 10px;
+            font-size: 1.1rem;
+            font-weight: 700;
+            cursor: pointer;
+            letter-spacing: 0.03em;
+            transition: opacity .15s;
+          "
+          onmouseover="this.style.opacity='.85'"
+          onmouseout="this.style.opacity='1'"
+        >
+          🚀 &nbsp; Connect &amp; Flash
+        </button>
+        <span slot="unsupported"
+          style="color:#ef4444;font-size:.9rem">
+          ❌ Web Serial not supported — use Chrome or Edge.
+        </span>
+      </esp-web-install-button>
+    </div>
+
+    <div class="requirement">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/>
+        <line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      Requires Chrome 89+ or Edge 89+ with Web Serial API enabled
+    </div>
+  </div>
+
+  <!-- Button guide -->
+  <div class="card">
+    <h2>🔘 Button controls</h2>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">→</div>
+        <div class="step-body">
+          <strong>Short press (while showing clock)</strong>
+          <p>Cycle between Digital → Arc Analog → Minimal clock faces</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">⏸</div>
+        <div class="step-body">
+          <strong>Long press (while showing clock)</strong>
+          <p>Enter time-set mode. Hours blink → short press increments hour.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">⏸</div>
+        <div class="step-body">
+          <strong>Long press again (in time-set)</strong>
+          <p>Switch to minutes. Another long press confirms and exits.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">💤</div>
+        <div class="step-body">
+          <strong>Any press (while sleeping)</strong>
+          <p>Wakes the robot back to clock mode, resets all idle timers.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auto flow -->
+  <div class="card">
+    <h2>🤖 Auto animation flow</h2>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">🕐</div>
+        <div class="step-body">
+          <strong>Default → Clock</strong>
+          <p>Shows the active clock face, updating every second.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">🎞</div>
+        <div class="step-body">
+          <strong>After 30s idle → Random animation</strong>
+          <p>Robot plays a surprise emotion GIF, then returns to clock.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">😪</div>
+        <div class="step-body">
+          <strong>After 3 min idle → Yawn</strong>
+          <p><code>yawn.gif</code> plays, then loops <code>sleepy.gif</code> at 20% brightness.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">💤</div>
+        <div class="step-body">
+          <strong>After 10 min total idle → Deep sleep</strong>
+          <p>Minimum power consumption. Wakes on button press.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  Robot Clock &nbsp;·&nbsp; ESP32-S3 N16R8 &nbsp;·&nbsp; Philippines 🇵🇭
+</footer>
+
+</body>
+</html>

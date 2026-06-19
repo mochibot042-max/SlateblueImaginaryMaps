@@ -4,6 +4,7 @@
 #include "board.h"
 #include "screen.h"
 #include "robot_state.h"
+#include "sntp_mgr.h"
 
 static const char *TAG = "main";
 
@@ -43,6 +44,9 @@ void app_main(void)
     screen_init();
     robot_state_init();
 
+    /* Start SNTP sync in background (sets PH timezone, syncs if WiFi configured) */
+    sntp_mgr_start();
+
     s_deep_sleep_timer = xTimerCreate("dsleep",
         pdMS_TO_TICKS(DEEP_SLEEP_TIMEOUT_MS), pdFALSE, NULL, deep_sleep_timer_cb);
     xTimerStart(s_deep_sleep_timer, 0);
@@ -51,5 +55,5 @@ void app_main(void)
     board_set_btn_press_cb(on_btn_press);
     board_set_btn_long_press_cb(on_btn_long_press);
 
-    ESP_LOGI(TAG, "Robot clock started");
+    ESP_LOGI(TAG, "Robot clock started — PH time, WiFi sync on boot");
 }

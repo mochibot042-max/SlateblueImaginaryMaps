@@ -43,6 +43,27 @@ All GIF files on the SD card root are loaded. Special named GIFs:
 - `blank.gif` — idle/transition placeholder
 - Everything else plays randomly during idle animation intervals
 
+## SNTP / Time sync
+On every boot the board connects to WiFi (if SSID is set), syncs Philippines Standard Time
+(PHT UTC+8) from `pool.ntp.org`, then **disconnects WiFi** to save power.
+The internal ESP32-S3 RTC keeps accurate time until next power-cycle.
+Deep sleep retains RTC — time is NOT lost on sleep/wake.
+
+Philippine timezone is hardcoded as POSIX `"PHT-8"` (UTC+8, applied unconditionally).
+
+## Web Flasher
+The `flasher/` directory contains a standalone HTML page using
+[esp-web-tools](https://esphome.github.io/esp-web-tools/) to flash directly from Chrome/Edge
+via Web Serial API — no esptool or drivers needed.
+
+### Usage
+```bash
+idf.py build          # compile firmware
+bash build_flasher.sh # copy binaries to flasher/firmware/
+python -m http.server 8080 --directory flasher
+# open http://localhost:8080 in Chrome/Edge
+```
+
 ## Configuration (`menuconfig` → Mochi)
 | Key | Default | Description |
 |---|---|---|

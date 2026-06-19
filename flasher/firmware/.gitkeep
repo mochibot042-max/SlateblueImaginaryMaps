@@ -1,0 +1,7 @@
+Place compiled firmware binaries here.
+Run: bash build_flasher.sh (from project root) after idf.py build.
+
+Required files:
+  bootloader.bin
+  partition-table.bin
+  robot_clock.bin

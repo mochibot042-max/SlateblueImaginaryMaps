@@ -12,9 +12,16 @@ static const char *s_mon_names[] = {"Jan","Feb","Mar","Apr","May","Jun",
 
 void time_mgr_init(void)
 {
+    /* Philippines Standard Time — UTC+8.
+     * POSIX TZ: offset is hours WEST; PH is 8h EAST so offset = -8 → "PHT-8"
+     * sntp_mgr will call this too, but set it here as early fallback. */
+    setenv("TZ", "PHT-8", 1);
+    tzset();
+
     struct timeval tv;
     gettimeofday(&tv, NULL);
     if (tv.tv_sec < 1000000000) {
+        /* RTC not set (e.g. first cold boot, no SNTP yet) — default to midnight */
         struct tm t = {
             .tm_year = 2025 - 1900,
             .tm_mon  = 0,
@@ -24,12 +31,17 @@ void time_mgr_init(void)
             .tm_sec  = 0,
         };
         time_t epoch = mktime(&t);
-        tv.tv_sec = epoch;
+        tv.tv_sec  = epoch;
         tv.tv_usec = 0;
         settimeofday(&tv, NULL);
-        ESP_LOGI(TAG, "RTC not set — defaulting to 2025-01-01 00:00:00");
+        ESP_LOGI(TAG, "RTC cold — defaulting to 2025-01-01 00:00 PHT (SNTP will correct)");
+    } else {
+        struct tm t;
+        time_t now = tv.tv_sec;
+        localtime_r(&now, &t);
+        ESP_LOGI(TAG, "RTC retained: %02d:%02d:%02d PHT", t.tm_hour, t.tm_min, t.tm_sec);
     }
-    ESP_LOGI(TAG, "Time manager init OK");
+    ESP_LOGI(TAG, "Timezone: PHT (UTC+8)");
 }
 
 void time_mgr_get(struct tm *out)
